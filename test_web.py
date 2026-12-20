@@ -212,6 +212,24 @@ class PasswordTest(unittest.TestCase):
         self.assertFalse(W.check_password('x', 'garbage'))
 
 
+class CacheAndSshTest(unittest.TestCase):
+    def test_read_started_before_settings_change_is_not_cached(self):
+        app = W.WebApp.__new__(W.WebApp)
+        app.cache, app.cache_gen, app.cache_lock = {}, 0, threading.Lock()
+        calls = []
+
+        def slow_read():          # the settings change lands while this read is in flight
+            calls.append(1)
+            app.invalidate()
+            return 'old-destination'
+        self.assertEqual(app.cached('overview', 15, slow_read), 'old-destination')
+        self.assertEqual(app.cached('overview', 15, lambda: 'new-destination'), 'new-destination')
+
+    def test_ssh_gives_up_connecting_after_a_timeout(self):
+        argv = A.Host('destination', {'host': 'nas2.lan', 'user': 'root'})._wrap(['midclt', 'call', 'system.version'])
+        self.assertIn('ConnectTimeout=10', argv)
+
+
 class RunLogTest(unittest.TestCase):
     def test_cli_run_writes_log_and_result(self):
         tmp = tempfile.mkdtemp()

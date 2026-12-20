@@ -105,6 +105,7 @@ class WebApp:
         self.launcher = launcher or self._launch_process
         self.local = midclt or A.Host('source')
         self.cache = {}
+        self.cache_gen = 0
         self.cache_lock = threading.Lock()
         self.procs = {}
 
@@ -171,15 +172,19 @@ class WebApp:
     def invalidate(self):
         with self.cache_lock:
             self.cache.clear()
+            self.cache_gen += 1
 
     def cached(self, key, ttl, fn):
         with self.cache_lock:
             hit = self.cache.get(key)
             if hit and time.time() - hit[0] < ttl:
                 return hit[1]
+            gen = self.cache_gen
         val = fn()
         with self.cache_lock:
-            self.cache[key] = (time.time(), val)
+            # A read that began before a settings change (e.g. a new destination name) is not cached.
+            if self.cache_gen == gen:
+                self.cache[key] = (time.time(), val)
         return val
 
     def overview(self, refresh=False):
