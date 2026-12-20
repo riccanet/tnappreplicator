@@ -509,17 +509,6 @@ sform.addEventListener('submit', async (e) => {
   } catch (err) { msg.className = 'small bad-text'; msg.textContent = err.message; }
 });
 
-// ---------------------------------------------------------------- themes
-const THEMES = ['transit', 'signal', 'ledger', 'blueprint', 'swiss', 'riso', 'brutalist'];
-function applyTheme(t) {
-  if (!THEMES.includes(t)) t = 'transit';
-  document.documentElement.dataset.theme = t;
-  try { localStorage.setItem('appsync-theme', t); } catch { /* private mode */ }
-  $$('.theme-pick button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === t)));
-}
-$$('.theme-pick button').forEach((b) => b.addEventListener('click', () => applyTheme(b.dataset.theme)));
-applyTheme((() => { try { return localStorage.getItem('appsync-theme'); } catch { return null; } })());
-
 // ---------------------------------------------------------------- start
 (async () => {
   try {

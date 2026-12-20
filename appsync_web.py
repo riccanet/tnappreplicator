@@ -454,7 +454,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(url.query)
         if url.path in ('/', '/index.html'):
             return self.static('index.html', 'text/html; charset=utf-8')
-        if url.path in ('/app.js', '/theme.js', '/style.css'):
+        if url.path in ('/app.js', '/style.css'):
             return self.static(url.path[1:], 'text/javascript' if url.path.endswith('.js') else 'text/css')
         if url.path == '/api/session':
             return self.send_json({'authenticated': self.authed()})

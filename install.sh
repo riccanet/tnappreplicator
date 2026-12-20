@@ -20,7 +20,7 @@ MNT="${APPSYNC_MNT:-/mnt}"                 # pools are mounted here (overridable
 CERT="${APPSYNC_CERT:-/etc/certificates/truenas_default.crt}"
 KEY="${CERT%.crt}.key"
 FILES=(appsync.py appsync_web.py appsync.example.json README.md install.sh
-       web/index.html web/app.js web/style.css web/theme.js)
+       web/index.html web/app.js web/style.css)
 
 POOL="" DIR="" DEST="" DEST_USER="truenas_admin" PORT="8765" YES=0 START=1 UNINSTALL=0
 
@@ -162,6 +162,7 @@ for f in "${FILES[@]}"; do [ -f "$SRC/$f" ] || die "Missing $f in $SRC"; done
 mkdir -p "$DIR/web"
 for f in "${FILES[@]}"; do install -m 0644 "$SRC/$f" "$DIR/$f"; done
 chmod 0755 "$DIR/appsync.py" "$DIR/appsync_web.py" "$DIR/install.sh"
+rm -f "$DIR/web/theme.js"   # from versions with several looks
 chmod 0700 "$DIR"
 CFG="$DIR/appsync.json"
 

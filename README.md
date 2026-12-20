@@ -178,10 +178,8 @@ python3 appsync.py status
 `appsync_web.py` is a small built-in web server for managing everything from a browser. Like the rest of the
 tool, it uses only the Python standard library and runs on the source NAS.
 
-- **Seven looks**, picked in the side rail and remembered per browser. The default is **Transit** (a subway
-  map: each app is a coloured line between two stations). The others are **Signal** (dark control panel),
-  **Ledger** (paper and ink, with statuses as rubber stamps), **Blueprint** (technical drawing), **Swiss**
-  (poster typography), **Riso** (two-ink print) and **Brutalist** (raw and loud). Previews are in `docs/`.
+- **Looks like a subway map**: each app is a coloured line running from a station on this NAS to a station on
+  the standby. Previews are in `docs/`.
 - **Lanes**: every app on this NAS drawn as *source → pipe → standby*. The pipe shows the link's health: it
   flows when fresh, is dashed when stale, broken on error and reversed after a failover. Each lane shows its state here and on the destination, the standby copy's version,
   the last sync and any error. You can sync everything, a selection or one app. **Details** shows exactly which
