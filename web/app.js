@@ -135,7 +135,7 @@ function node(role, host, state, detail) {
   const tone = state ? (STATE_TONE[state] || 'info') : 'none';
   return h('div', { class: `node node-${role} tone-${tone}` },
     h('span', { class: 'node-role' }, role === 'src' ? 'source' : 'standby'),
-    h('span', { class: 'node-host' }, host),
+    h('span', { class: 'node-host' }, ...String(host).split('.').flatMap((part, i) => (i ? ['.', h('wbr'), part] : [part]))),
     h('span', { class: 'node-state' }, h('i', { class: 'led', 'aria-hidden': 'true' }), state ? state.toLowerCase() : 'not installed'),
     detail ? h('span', { class: 'node-detail' }, detail) : null);
 }
@@ -166,8 +166,11 @@ function renderOverview() {
 
   const lanes = $('#lanes');
   lanes.replaceChildren();
+  const hidden = o.apps.length - repl.length;
   if (!o.apps.length) lanes.append(h('p', { class: 'empty' }, 'No apps on this NAS.'));
-  o.apps.forEach((a, i) => {
+  else if (!repl.length) lanes.append(h('p', { class: 'empty' }, 'No apps are chosen for replication yet. ',
+    h('button', { class: 'small', onclick: chooseApps }, 'Choose apps')));
+  repl.forEach((a, i) => {
     const kind = a.custom_app ? 'custom compose' : `${a.catalog_app || 'catalog app'} ${a.human_version || a.version || ''}`;
     const link = linkState(a);
     const dstHost = o.destination || 'standby';
@@ -203,8 +206,45 @@ function renderOverview() {
       a.failed_over ? h('p', { class: 'lane-note' }, `Live on ${dstHost} since ${new Date(a.failed_over).toLocaleString()}. Scheduled syncs skip this app.`) : null,
     ));
   });
+  if (hidden && repl.length) {
+    lanes.append(h('p', { class: 'lanes-more' },
+      `${hidden} other app${hidden === 1 ? ' is' : 's are'} on this NAS but not replicated. `,
+      h('button', { class: 'link', onclick: chooseApps }, 'Choose apps')));
+  }
   updateSelection();
 }
+
+function chooseApps() {
+  const o = overview;
+  if (!o) return;
+  const boxes = o.apps.map((a) => h('input', { type: 'checkbox', value: a.name, checked: a.selected }));
+  const later = h('input', { type: 'checkbox', checked: o.include_new });
+  const msg = h('span', { class: 'small' });
+  const save = h('button', { class: 'primary', onclick: async () => {
+    save.disabled = true;
+    try {
+      await api('/api/app-selection', { apps: boxes.filter((b) => b.checked).map((b) => b.value), include_new: later.checked });
+      closeModal();
+      toast('App choice saved');
+      loadOverview(true);
+    } catch (err) { msg.className = 'small bad-text'; msg.textContent = err.message; save.disabled = false; }
+  } }, 'Save');
+  const setAll = (v) => boxes.forEach((b) => { b.checked = v; });
+  openModal('Choose apps to replicate',
+    h('p', { class: 'muted' }, 'Only the apps you tick are copied to the standby and shown on the lanes page.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'small ghost', onclick: () => setAll(true) }, 'All'),
+      h('button', { class: 'small ghost', onclick: () => setAll(false) }, 'None')),
+    h('ul', { class: 'choose-list' }, o.apps.map((a, i) => h('li', {},
+      h('label', { class: 'checkbox' }, boxes[i],
+        h('span', { class: 'choose-name' }, a.name),
+        h('span', { class: 'choose-kind' }, a.custom_app ? 'custom compose' : `${a.catalog_app || 'catalog app'} ${a.human_version || a.version || ''}`.trim()),
+        a.failed_over ? h('span', { class: 'choose-kind warn-text' }, 'failed over') : null)))),
+    h('label', { class: 'checkbox choose-later' }, later, 'Also replicate apps installed on this NAS later'),
+    h('div', { class: 'row' }, save, h('button', { class: 'ghost', onclick: closeModal }, 'Cancel'), msg),
+  );
+}
+$('#btn-choose-apps').addEventListener('click', chooseApps);
 
 function stat(n, label, tone = '') { return h('div', { class: `stat ${tone}` }, h('div', { class: 'n' }, n), h('div', { class: 'l' }, label)); }
 

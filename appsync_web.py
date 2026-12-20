@@ -168,12 +168,42 @@ class WebApp:
         for k in list(new):
             if k.startswith('_'):
                 new.pop(k)
+        self._write_config(new)
+
+    def _write_config(self, new):
         tmp = self.config_path + '.tmp'
         with open(tmp, 'w') as f:
             json.dump(new, f, indent=2)
         os.chmod(tmp, 0o600)
         os.replace(tmp, self.config_path)
         self.invalidate()
+
+    def set_app_selection(self, data):
+        """Choose which apps replicate. include_new keeps "*" so apps installed later replicate too;
+        otherwise the include list becomes exactly the chosen apps."""
+        chosen = data.get('apps') if isinstance(data, dict) else None
+        if not isinstance(chosen, list) or not all(isinstance(n, str) and APP_NAME_RE.match(n) for n in chosen):
+            raise A.AppSyncError('apps must be a list of app names')
+        include_new = bool(data.get('include_new'))
+        eng = self.engine_factory(self.config())
+        names = sorted(a['name'] for a in eng.src.call('app.query'))
+        unknown = set(chosen) - set(names)
+        if unknown:
+            raise A.AppSyncError(f'not on this NAS: {", ".join(sorted(unknown))}')
+        chosen = sorted(set(chosen))
+        cfg = self.raw_config()
+        # keep wildcard excludes (e.g. "test-*") unless they would hide an app that was just chosen
+        patterns = [p for p in cfg.get('exclude') or [] if any(c in p for c in '*?[')
+                    and not any(A.fnmatch.fnmatch(n, p) for n in chosen)]
+        if include_new:
+            cfg['apps'] = ['*']
+            cfg['exclude'] = [n for n in names if n not in chosen
+                              and not any(A.fnmatch.fnmatch(n, p) for p in patterns)] + patterns
+        else:
+            cfg['apps'] = chosen
+            cfg['exclude'] = patterns
+        self._write_config(cfg)
+        return {'ok': True, 'apps': cfg['apps'], 'exclude': cfg['exclude']}
 
     # ---- cached reads from both NASes ----
     def invalidate(self):
@@ -204,7 +234,8 @@ class WebApp:
         eng = self.engine_factory(cfg)
         state = eng.load_state()
         out = {'source_error': None, 'dest_error': None, 'apps': [],
-               'destination': cfg['destination'].get('host'), 'generated': now_iso()}
+               'destination': cfg['destination'].get('host'), 'generated': now_iso(),
+               'include_new': '*' in eng.cfg['apps']}
         try:
             src_apps = eng.src.call('app.query')
         except A.AppSyncError as e:
@@ -524,6 +555,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if url.path == '/api/config':
                 self.app.save_config(data)
                 return self.send_json({'ok': True})
+            if url.path == '/api/app-selection':
+                return self.send_json(self.app.set_app_selection(data))
             if url.path == '/api/test-connection':
                 return self.send_json(self.app.test_connection())
             if url.path == '/api/schedule':

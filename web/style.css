@@ -270,8 +270,8 @@ button { white-space: nowrap; }
 :root .lane-off { --line-c: #c8c8c2; }
 :root .lane-no { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--line-c); color: #fff; font: 700 13px/1 var(--font-body); }
 :root .lane-id h3 { font-size: 20px; }
-:root .node { border-radius: 99px; padding: 6px 16px; text-align: center; align-items: center; }
-:root .node-state { justify-content: center; }
+:root .node { border-radius: 6px; padding: 7px 12px 8px; text-align: left; align-items: stretch; }
+:root .node-host { white-space: normal; overflow-wrap: break-word; line-height: 1.25; }
 :root .pipe-line { height: 8px; border-radius: 4px; background: var(--line-c); }
 :root .pipe-head { border-width: 9px; border-left-width: 12px; right: -6px; }
 :root .link-fresh { --pipe: var(--line-c); --pipe-text: var(--text); }
@@ -295,7 +295,9 @@ button { white-space: nowrap; }
 :root .mark span:first-child { background: #ffcd00; }
 :root .login .mark span { border-color: #0072ce; }
 :root .login .mark span:first-child { background: #0072ce; }
-:root .node { border: 4px solid var(--line-c, #1b1b1b); }
+/* each end of the line is a station sign: a bar in the line's colour over a plain board */
+:root .node { border: 1.5px solid #d9d9d4; border-top: 7px solid var(--line-c, #1b1b1b); }
+:root .link-reversed .node-dst { border-color: #d9d9d4; border-top-color: var(--warn); }
 .lane-id h3 { white-space: normal; overflow-wrap: anywhere; line-height: 1.1; }
 :root .link-reversed .pipe-head { border-right-color: var(--line-c); }
 
@@ -303,12 +305,24 @@ button { white-space: nowrap; }
 @media (max-width: 760px) {
   .rail-foot { flex-wrap: wrap; gap: 8px; }
   .rail-foot #btn-logout { margin-left: auto; }
-  :root .node { border-width: 3px; border-radius: 22px; padding: 6px 8px; }
-  :root .node-state { white-space: normal; font-size: 11px; line-height: 1.2; text-align: center; }
-  :root .node-host { font-size: 12px; overflow-wrap: anywhere; }
+  :root .node { border-top-width: 5px; padding: 6px 8px; }
+  :root .node-state { white-space: normal; font-size: 11px; line-height: 1.2; }
+  :root .node-host { font-size: 12px; }
 }
 :root .login-card { position: relative; overflow: hidden; padding-top: 44px; }
 :root .login-card::before {
   content: ""; position: absolute; inset: 0 0 auto 0; height: 10px;
   background: linear-gradient(90deg, #e4002b 0 16.6%, #0072ce 0 33.3%, #00a651 0 50%, #ff8200 0 66.6%, #8e3fae 0 83.3%, #ffcd00 0);
 }
+
+/* ---- choosing which apps replicate ---- */
+.lanes-more { margin: 4px 2px 0; font-size: 13px; color: var(--muted); }
+button.link { all: unset; cursor: pointer; color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.modal-card .choose-list { list-style: none; margin: 12px 0; padding: 0; max-height: 52vh; overflow: auto; border: var(--hairline); border-radius: var(--r-sm); }
+.modal-card .choose-list li { margin: 0; padding: 9px 12px; border-bottom: var(--hairline); }
+.modal-card .choose-list li:last-child { border-bottom: 0; }
+.choose-list .checkbox { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.choose-name { font-weight: 600; }
+.choose-kind { font-size: 12px; color: var(--muted); }
+.choose-later { margin: 4px 0 14px; }

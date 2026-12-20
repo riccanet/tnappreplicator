@@ -188,6 +188,39 @@ class WebTest(unittest.TestCase):
         bad = dict(c, quiesce='sometimes')
         self.assertEqual(self.req('POST', '/api/config', bad)[0], 400)
 
+    def test_choose_apps(self):
+        self.login()
+        for n in ('immich', 'test-db'):
+            self.src.apps[n] = {'name': n, 'state': 'RUNNING', 'custom_app': True, 'version': '1.0.0',
+                                'metadata': {}, 'config': {}}
+        cfg = json.load(open(self.cfg_path))
+        cfg['exclude'] = ['test-*']
+        json.dump(cfg, open(self.cfg_path, 'w'))
+
+        # keep "*" so apps installed later replicate too: unticked apps go to exclude
+        st, r, _ = self.req('POST', '/api/app-selection', {'apps': ['plex'], 'include_new': True})
+        self.assertEqual(st, 200)
+        saved = json.load(open(self.cfg_path))
+        self.assertEqual(saved['apps'], ['*'])
+        self.assertEqual(saved['exclude'], ['immich', 'test-*'])
+        self.assertIn('password_hash', saved['web'])
+        _, o, _ = self.req('GET', '/api/overview')
+        self.assertTrue(o['include_new'])
+        self.assertEqual({a['name']: a['selected'] for a in o['apps']},
+                         {'immich': False, 'plex': True, 'test-db': False})
+
+        # exact list; ticking an app a wildcard exclude hid drops that pattern
+        self.req('POST', '/api/app-selection', {'apps': ['plex', 'test-db'], 'include_new': False})
+        saved = json.load(open(self.cfg_path))
+        self.assertEqual((saved['apps'], saved['exclude']), (['plex', 'test-db'], []))
+        _, o, _ = self.req('GET', '/api/overview')
+        self.assertFalse(o['include_new'])
+        self.assertEqual([a['name'] for a in o['apps'] if a['selected']], ['plex', 'test-db'])
+
+        self.assertEqual(self.req('POST', '/api/app-selection', {'apps': ['nope']})[0], 400)
+        self.assertEqual(self.req('POST', '/api/app-selection', {'apps': ['Bad Name']})[0], 400)
+        self.assertEqual(self.req('POST', '/api/app-selection', {'apps': 'plex'})[0], 400)
+
     def test_interfaces_and_interface_setting(self):
         self.login()
         _, r, _ = self.req('GET', '/api/interfaces')
