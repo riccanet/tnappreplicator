@@ -93,6 +93,9 @@
             <label>SSH user<input name="user" placeholder="truenas_admin"></label>
             <label>SSH port<input name="port" type="number" min="1" max="65535"></label>
             <label class="wide">SSH private key on this NAS<input name="ssh_key" placeholder="/mnt/tank/scripts/appsync/id_ed25519"></label>
+            <label class="wide">Network interface on this NAS<select name="interface"><option value="">Automatic (follow the routing table)</option></select></label>
+            <p class="hint wide">With more than one network, choose the interface that reaches the destination. All replication
+              traffic and status checks then leave through it, and fail with a clear error if the destination isn't reachable there.</p>
             <label class="checkbox wide"><input type="checkbox" name="sudo"> Use sudo (needed unless the user is root)</label>
           </div>
           <div class="row"><button type="button" id="btn-test">Test connection</button><span id="test-result" class="small"></span></div>

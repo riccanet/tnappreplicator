@@ -401,6 +401,19 @@ $('#btn-add-map').addEventListener('click', () => kvRow($('#map-rows')));
 $('#btn-add-quiesce').addEventListener('click', () => kvRow($('#quiesce-rows'), '', 'stop', true));
 
 let loadedConfig = null;
+async function loadInterfaces(current) {
+  const sel = form.interface;
+  sel.replaceChildren(h('option', { value: '' }, 'Automatic (follow the routing table)'));
+  let list = [];
+  try { list = (await api('/api/interfaces')).interfaces; } catch { /* listed below if configured */ }
+  for (const i of list) {
+    const bits = [i.addresses.join(', ') || 'no address', i.description, i.up ? '' : 'link down'].filter(Boolean);
+    sel.append(h('option', { value: i.name }, `${i.name} · ${bits.join(' · ')}`));
+  }
+  if (current && !list.some((i) => i.name === current)) sel.append(h('option', { value: current }, `${current} · not found on this NAS`));
+  sel.value = current;
+}
+
 async function loadSettings() {
   try {
     const c = await api('/api/config');
@@ -410,6 +423,7 @@ async function loadSettings() {
     form.user.value = d.user || 'root';
     form.port.value = d.port || 22;
     form.ssh_key.value = d.ssh_key || '';
+    await loadInterfaces(d.interface || '');
     form.sudo.checked = d.sudo ?? (d.user && d.user !== 'root');
     form.apps.value = (c.apps || ['*']).join(', ');
     form.exclude.value = (c.exclude || []).join(', ');
@@ -440,6 +454,7 @@ form.addEventListener('submit', async (e) => {
     destination: {
       host: form.host.value.trim(), user: form.user.value.trim() || 'root', port: Number(form.port.value) || 22,
       ssh_key: form.ssh_key.value.trim() || undefined, sudo: form.sudo.checked,
+      interface: form.interface.value || undefined,
     },
     apps: splitList(form.apps.value).length ? splitList(form.apps.value) : ['*'],
     exclude: splitList(form.exclude.value),
@@ -467,7 +482,8 @@ $('#btn-test').addEventListener('click', async () => {
     const r = await api('/api/test-connection', {});
     if (r.ok) {
       out.className = 'small ok-text';
-      out.textContent = `Connected. This NAS: ${r.source_version}. Destination: ${r.dest_version}, apps on ${r.dest_apps_dataset}.`
+      out.textContent = `Connected${r.interface ? ` through ${r.interface}` : ''}. This NAS: ${r.source_version}. `
+        + `Destination: ${r.dest_version}, apps on ${r.dest_apps_dataset}.`
         + (r.warning ? ` ${r.warning}` : '');
     } else { out.className = 'small bad-text'; out.textContent = r.error; }
   } catch (err) { out.className = 'small bad-text'; out.textContent = err.message; }

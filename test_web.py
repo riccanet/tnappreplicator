@@ -24,6 +24,14 @@ class FakeLocal:
         if method == 'cronjob.create':
             self.jobs.append({'id': len(self.jobs) + 1, **args[0]})
             return self.jobs[-1]
+        if method == 'interface.query':
+            return [{'name': 'enp2s0', 'description': 'LAN', 'aliases': [],
+                     'state': {'link_state': 'LINK_STATE_UP', 'aliases': [
+                         {'type': 'INET', 'address': '192.168.1.10', 'netmask': 24},
+                         {'type': 'INET6', 'address': 'fe80::1', 'netmask': 64}]}},
+                    {'name': 'enp3s0', 'description': 'direct 10G to nas2', 'aliases': [],
+                     'state': {'link_state': 'LINK_STATE_UP', 'aliases': [
+                         {'type': 'INET', 'address': '10.10.10.1', 'netmask': 30}]}}]
         if method == 'cronjob.update':
             j = next(j for j in self.jobs if j['id'] == args[0])
             j.update(args[1])
@@ -180,6 +188,24 @@ class WebTest(unittest.TestCase):
         bad = dict(c, quiesce='sometimes')
         self.assertEqual(self.req('POST', '/api/config', bad)[0], 400)
 
+    def test_interfaces_and_interface_setting(self):
+        self.login()
+        _, r, _ = self.req('GET', '/api/interfaces')
+        self.assertEqual([(i['name'], i['addresses']) for i in r['interfaces']],
+                         [('enp2s0', ['192.168.1.10/24']), ('enp3s0', ['10.10.10.1/30'])])
+        _, c, _ = self.req('GET', '/api/config')
+        c['destination']['interface'] = 'enp3s0'
+        self.assertEqual(self.req('POST', '/api/config', c)[0], 200)
+        self.assertEqual(json.load(open(self.cfg_path))['destination']['interface'], 'enp3s0')
+        _, t, _ = self.req('POST', '/api/test-connection', {})
+        self.assertTrue(t['ok'], t)
+        self.assertEqual(t['interface'], 'enp3s0')
+        c['destination']['interface'] = ''
+        self.assertEqual(self.req('POST', '/api/config', c)[0], 200)
+        self.assertNotIn('interface', json.load(open(self.cfg_path))['destination'])
+        c['destination']['interface'] = 'enp3s0 -o ProxyCommand=x'
+        self.assertEqual(self.req('POST', '/api/config', c)[0], 400)
+
     def test_schedule_creates_then_updates_cronjob(self):
         self.login()
         _, s, _ = self.req('GET', '/api/schedule')
@@ -228,6 +254,48 @@ class CacheAndSshTest(unittest.TestCase):
     def test_ssh_gives_up_connecting_after_a_timeout(self):
         argv = A.Host('destination', {'host': 'nas2.lan', 'user': 'root'})._wrap(['midclt', 'call', 'system.version'])
         self.assertIn('ConnectTimeout=10', argv)
+
+
+class InterfaceTest(unittest.TestCase):
+    def test_ssh_goes_through_the_chosen_interface(self):
+        argv = A.Host('destination', {'host': '10.10.10.2', 'user': 'root', 'interface': 'enp3s0'})._wrap(['zfs', 'version'])
+        proxy = next(x for x in argv if x.startswith('ProxyCommand='))
+        self.assertIn('--connect-via enp3s0 %h %p', proxy)
+        self.assertIn(os.path.abspath(A.__file__), proxy)
+        plain = A.Host('destination', {'host': 'nas2', 'user': 'root'})._wrap(['zfs', 'version'])
+        self.assertFalse(any(x.startswith('ProxyCommand=') for x in plain))
+
+    def test_bad_interface_name_refused(self):
+        with self.assertRaises(A.AppSyncError):
+            A.Host('destination', {'host': 'nas2', 'interface': 'eth0; rm -rf /'})._wrap(['true'])
+
+    def test_relay_through_loopback(self):
+        import socket
+        import subprocess
+        import sys
+        srv = socket.socket()
+        srv.bind(('127.0.0.1', 0))
+        srv.listen()
+
+        def echo():
+            c, _ = srv.accept()
+            while True:
+                d = c.recv(65536)
+                if not d:
+                    break
+                c.sendall(d)
+            c.close()
+        threading.Thread(target=echo, daemon=True).start()
+        port = str(srv.getsockname()[1])
+        cmd = [sys.executable, A.__file__, '--connect-via']
+        r = subprocess.run(cmd + ['lo', '127.0.0.1', port], input=b'hello through lo', capture_output=True, timeout=20)
+        if r.returncode == 255 and b'Operation not permitted' in r.stderr:
+            self.skipTest('binding to an interface needs root')
+        self.assertEqual((r.returncode, r.stdout), (0, b'hello through lo'))
+        r = subprocess.run(cmd + ['nope0', '127.0.0.1', port], input=b'', capture_output=True, timeout=20)
+        self.assertEqual(r.returncode, 255)
+        self.assertIn(b'through interface nope0', r.stderr)
+        srv.close()
 
 
 class RunLogTest(unittest.TestCase):

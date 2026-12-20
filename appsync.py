@@ -19,6 +19,7 @@ import fcntl
 import fnmatch
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -97,6 +98,71 @@ def close_run_log(path, status, rc):
 # --------------------------------------------------------------------------------------------
 # Command execution (local and remote). Kept small so tests can replace it with a fake.
 # --------------------------------------------------------------------------------------------
+IFACE_RE = re.compile(r'^[A-Za-z0-9_.:@-]{1,15}$')   # a Linux interface name (at most 15 characters)
+
+
+def connect_via(iface, host, port):
+    """ssh ProxyCommand: reach host:port only through network interface `iface`, then relay stdin/stdout.
+
+    SO_BINDTODEVICE makes the kernel route the connection out of that interface whatever the routing
+    table prefers (ssh's own BindInterface only picks the interface's address). Needs root, as appsync
+    already runs. Fails fast if the destination can't be reached from that interface."""
+    import socket
+    import threading
+    so_bind = getattr(socket, 'SO_BINDTODEVICE', 25)
+    sock, err = None, None
+    try:
+        addrs = socket.getaddrinfo(host, int(port), type=socket.SOCK_STREAM)
+    except OSError as e:
+        addrs, err = [], e
+    for family, kind, proto, _, addr in addrs:
+        s = socket.socket(family, kind, proto)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, so_bind, iface.encode() + b'\0')
+            s.settimeout(8)                  # under ssh's ConnectTimeout=10, so this clearer error wins
+            s.connect(addr)
+            s.settimeout(None)
+            sock = s
+            break
+        except OSError as e:
+            err = e
+            s.close()
+    if sock is None:
+        sys.stderr.write(f'appsync: cannot reach {host} port {port} through interface {iface}: {err}\n')
+        return 255
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    chunk = 1 << 20
+
+    def upstream():                          # ssh -> network
+        # Plain copies: splice() from ssh's pipe would mark the data "more to come", and the kernel would
+        # hold back ssh's small handshake packets.
+        try:
+            while True:
+                data = os.read(0, chunk)
+                if not data:
+                    break
+                sock.sendall(data)
+        except OSError:
+            pass
+        try:
+            sock.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    threading.Thread(target=upstream, daemon=True).start()
+    try:                                     # network -> ssh
+        while True:
+            data = sock.recv(chunk)
+            if not data:
+                break
+            view = memoryview(data)
+            while view:
+                view = view[os.write(1, view):]
+    except OSError:
+        pass
+    return 0
+
+
 class Host:
     def __init__(self, name, ssh=None):
         self.name = name
@@ -113,6 +179,11 @@ class Host:
                '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=30', '-p', str(s.get('port', 22))]
         if s.get('ssh_key'):
             cmd += ['-i', s['ssh_key']]
+        if s.get('interface'):
+            if not IFACE_RE.match(s['interface']):
+                raise AppSyncError(f"destination interface {s['interface']!r} is not a valid interface name")
+            proxy = [sys.executable or 'python3', os.path.abspath(__file__), '--connect-via', s['interface']]
+            cmd += ['-o', 'ProxyCommand=' + ' '.join(shlex.quote(x) for x in proxy) + ' %h %p']
         if s.get('cipher'):
             cmd += ['-c', s['cipher']]
         return cmd + [f"{s.get('user', 'root')}@{s['host']}", remote]
@@ -776,4 +847,6 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--connect-via'] and len(sys.argv) == 5:   # used by ssh as its ProxyCommand
+        sys.exit(connect_via(*sys.argv[2:]))
     sys.exit(main())

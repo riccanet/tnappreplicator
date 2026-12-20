@@ -133,6 +133,13 @@ class WebApp:
         dest = new.get('destination')
         if not isinstance(dest, dict) or not str(dest.get('host') or '').strip():
             raise A.AppSyncError('destination host is required')
+        iface = str(dest.get('interface') or '').strip()
+        if iface and not A.IFACE_RE.match(iface):
+            raise A.AppSyncError('interface must be an interface name such as enp3s0')
+        if iface:
+            dest['interface'] = iface
+        else:
+            dest.pop('interface', None)
         try:
             dest['port'] = int(dest.get('port') or 22)
         except (TypeError, ValueError):
@@ -234,6 +241,17 @@ class WebApp:
         p['values'] = redact(p['values'])
         return p
 
+    def interfaces(self):
+        """This NAS's network interfaces and their addresses, for choosing the one that reaches the destination."""
+        out = []
+        for i in self.local.call('interface.query') or []:
+            state = i.get('state') or {}
+            addrs = [f"{a['address']}/{a['netmask']}" for a in (state.get('aliases') or i.get('aliases') or [])
+                     if a.get('type') in ('INET', 'INET6') and not str(a.get('address', '')).startswith('fe80:')]
+            out.append({'name': i['name'], 'description': i.get('description') or '', 'addresses': addrs,
+                        'up': state.get('link_state') in (None, 'LINK_STATE_UP')})
+        return sorted(out, key=lambda x: x['name'])
+
     def test_connection(self):
         cfg = self.config()
         eng = self.engine_factory(cfg)
@@ -250,6 +268,7 @@ class WebApp:
         except A.AppSyncError as e:
             return {'ok': False, 'error': f'destination: {e}', **res}
         res['ok'] = True
+        res['interface'] = cfg['destination'].get('interface')
         if res['source_version'] != res['dest_version']:
             res['warning'] = 'The two systems run different TrueNAS versions; app versions may differ between catalogs.'
         return res
@@ -475,8 +494,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(self.app.run_log((q.get('id') or [''])[0], int((q.get('offset') or ['0'])[0])))
             if url.path == '/api/schedule':
                 return self.send_json(self.app.schedule())
+            if url.path == '/api/interfaces':
+                return self.send_json({'interfaces': self.app.interfaces()})
         except A.AppSyncError as e:
             return self.send_json({'error': str(e)}, 400)
+        except Exception as e:                   # never drop the connection: say what went wrong
+            return self.send_json({'error': f'internal error: {type(e).__name__}: {e}'}, 500)
         return self.send_json({'error': 'not found'}, 404)
 
     def do_POST(self):
@@ -507,6 +530,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(self.app.save_schedule(data))
         except A.AppSyncError as e:
             return self.send_json({'error': str(e)}, 400)
+        except Exception as e:                   # never drop the connection: say what went wrong
+            return self.send_json({'error': f'internal error: {type(e).__name__}: {e}'}, 500)
         return self.send_json({'error': 'not found'}, 404)
 
     def cookie(self, value, max_age):

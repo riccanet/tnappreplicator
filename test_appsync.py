@@ -32,6 +32,8 @@ class FakeNAS(A.Host):
         self.calls.append(argv)
         rc, out = 0, ''
         a = argv
+        if a == ['zfs', 'version']:
+            return A.subprocess.CompletedProcess(a, 0, 'zfs-2.3.4-1\nzfs-kmod-2.3.4-1\n', '')
         if a[:2] == ['zfs', 'list']:
             if '-t' in a and a[a.index('-t') + 1] == 'snapshot':
                 d = self.ds.get(a[-1])
@@ -78,6 +80,8 @@ class FakeNAS(A.Host):
 
     def call(self, method, *args, job=False):
         self.calls.append((method, args))
+        if method == 'system.version':
+            return 'TrueNAS-SCALE-25.10.0'
         if method == 'docker.config':
             return {'dataset': self.docker_ds}
         if method == 'app.query':

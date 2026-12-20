@@ -227,6 +227,7 @@ The [quick install](#quick-install) does all of this. By hand:
 | key | default | meaning |
 |---|---|---|
 | `destination.host/user/port/ssh_key` | – | SSH target. A user other than root needs passwordless sudo (`sudo` defaults to true for them). |
+| `destination.interface` | none | Network interface on this NAS that reaches the destination, e.g. `enp3s0`, for NASes with more than one network. Every connection (status checks and data) is bound to it with `SO_BINDTODEVICE`, whatever the routing table prefers, and fails within 8 seconds with a clear error if the destination isn't reachable there. Set **Host** to the destination's address on that network. Chosen in Settings from a list of this NAS's interfaces. |
 | `apps` / `exclude` | `["*"]` / `[]` | App name globs. |
 | `dataset_map` | `{}` | Source→destination dataset prefixes, longest match wins. `{"tank": "backup/tank"}` sends `tank/apps/x` to `backup/tank/apps/x` and rewrites `/mnt/tank/apps/x` to `/mnt/backup/tank/apps/x`. With no mapping, names are kept, so the destination needs a pool with the same name. |
 | `quiesce` / `quiesce_per_app` | `none` | `stop` = stop the app while snapshotting. Use it for databases that aren't crash-safe; it costs a few seconds of downtime per run. |
