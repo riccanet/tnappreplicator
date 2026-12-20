@@ -9,8 +9,19 @@ second NAS is a **warm standby**: installed, configured, holding current data, a
 On the **source** NAS (the one whose apps you want copied), open System > Shell and run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/riccanet/tnappreplicator/main/install.sh | sudo bash
+sudo -i
+mkdir -p /mnt/tank/scripts && cd /mnt/tank/scripts
+git clone https://github.com/riccanet/tnappreplicator.git
+cd tnappreplicator && ./install.sh
 ```
+
+Use your own pool name in place of `tank`. The repository is private, so `git clone` asks for a GitHub username and
+password: the password must be a [personal access token](https://github.com/settings/personal-access-tokens)
+(a fine-grained token with read-only **Contents** access to this repository is enough). No git? Download the
+repository as a zip on your PC, copy the folder to the NAS over SMB, and run `bash install.sh` from it.
+
+If the repository is ever made public, the clone isn't needed:
+`curl -fsSL https://raw.githubusercontent.com/riccanet/tnappreplicator/main/install.sh | sudo bash`
 
 It asks which pool to install on, the destination NAS's address and a password for the web UI. Then it:
 - puts the tool in `/mnt/<pool>/scripts/appsync` (on a data pool, so TrueNAS updates don't remove it);
@@ -21,8 +32,8 @@ It asks which pool to install on, the destination NAS's address and a password f
 Nothing is installed into the TrueNAS system itself: TrueNAS locks `apt` and resets the OS on updates, and an app
 container can't safely drive the host's ZFS and middleware. Everything the installer sets up shows in the TrueNAS UI.
 
-- **Update:** run the same command again, or `sudo /mnt/<pool>/scripts/appsync/install.sh`. Your settings, key,
-  password, state and logs are kept.
+- **Update:** `cd /mnt/tank/scripts/tnappreplicator && git pull && sudo ./install.sh`. Your settings, key,
+  password, state and logs are kept. (With a public repository, re-running the one-line install also works.)
 - **Uninstall:** `sudo /mnt/<pool>/scripts/appsync/install.sh --uninstall` stops the web UI and removes its startup
   entry and the sync schedule. Replicated data, snapshots and apps on both NASes stay, and so do the files.
 - **Unattended:** `install.sh --yes --pool tank --dest nas2.lan` (see `install.sh --help`). Set the password

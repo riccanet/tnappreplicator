@@ -269,4 +269,9 @@ EOF
   echo "    Then use \"Test connection\" in the web UI's Settings tab."
 fi
 echo
-echo "    Update later by running this installer again. Remove with: sudo $DIR/install.sh --uninstall"
+if [ "$SRC" = "$here" ] && [ -d "$here/.git" ]; then
+  echo "    Update later with: cd $here && git pull && sudo ./install.sh"
+else
+  echo "    Update later by running this installer again."
+fi
+echo "    Remove with: sudo $DIR/install.sh --uninstall"
