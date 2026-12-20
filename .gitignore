@@ -1,6 +1,9 @@
 __pycache__/
 *.pyc
-# real config holds the web password hash and SSH details
+# real config (web password hash, SSH details), SSH key, state and logs stay on the NAS
 appsync.json
-*.state.json
+appsync.json.tmp
+id_ed25519
+id_ed25519.pub
+appsync-state.json
 logs/

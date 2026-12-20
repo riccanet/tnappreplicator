@@ -4,6 +4,33 @@ Replicates TrueNAS SCALE apps (24.10 "Electric Eel" and later, the Docker-based 
 **settings and data**, from one TrueNAS to another, and keeps the copy current on a schedule. The copy on the
 second NAS is a **warm standby**: installed, configured, holding current data, and kept stopped until you fail over.
 
+## Quick install
+
+On the **source** NAS (the one whose apps you want copied), open System > Shell and run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/riccanet/tnappreplicator/main/install.sh | sudo bash
+```
+
+It asks which pool to install on, the destination NAS's address and a password for the web UI. Then it:
+- puts the tool in `/mnt/<pool>/scripts/appsync` (on a data pool, so TrueNAS updates don't remove it);
+- writes `appsync.json` and creates an SSH key for reaching the destination;
+- adds a TrueNAS Init/Shutdown script so the web UI starts at boot, and starts it now;
+- prints the web UI address and the public key to paste on the destination (see step 1 below).
+
+Nothing is installed into the TrueNAS system itself: TrueNAS locks `apt` and resets the OS on updates, and an app
+container can't safely drive the host's ZFS and middleware. Everything the installer sets up shows in the TrueNAS UI.
+
+- **Update:** run the same command again, or `sudo /mnt/<pool>/scripts/appsync/install.sh`. Your settings, key,
+  password, state and logs are kept.
+- **Uninstall:** `sudo /mnt/<pool>/scripts/appsync/install.sh --uninstall` stops the web UI and removes its startup
+  entry and the sync schedule. Replicated data, snapshots and apps on both NASes stay, and so do the files.
+- **Unattended:** `install.sh --yes --pool tank --dest nas2.lan` (see `install.sh --help`). Set the password
+  afterwards with `appsync_web.py --set-password` and run the installer again to start the web UI.
+
+Then follow the plan below from step 1. Step 2 is already done and the key for step 1 is made; steps 3 to 7
+can all be done in the web UI, including the sync schedule (step 5) on its Schedule tab.
+
 ## Why a tool is needed
 
 TrueNAS has no built-in way to move or replicate apps *between systems*:
@@ -60,7 +87,7 @@ For every selected app:
 - Enough free space on the destination pool.
 
 ### 1. SSH from source to destination
-On the **source** shell:
+The installer creates the key and prints the public key. To do it by hand instead, on the **source** shell:
 ```sh
 mkdir -p /mnt/tank/scripts/appsync
 ssh-keygen -t ed25519 -N '' -f /mnt/tank/scripts/appsync/id_ed25519
@@ -70,14 +97,18 @@ On the **destination**, go to Credentials > Users > `truenas_admin` (or a dedica
 - paste the public key into **Authorized Keys**;
 - tick **Allow all sudo commands with no password**. `zfs recv` and `midclt` need root.
 
-Then enable the SSH service on the destination (System > Services). Test it from the source:
+Then enable the SSH service on the destination (System > Services). Test it from the source, or with
+**Test connection** in the web UI's Settings tab:
 ```sh
 ssh -i /mnt/tank/scripts/appsync/id_ed25519 truenas_admin@nas2 sudo -n midclt call system.version
 ```
 
 ### 2. Install the tool
-Copy `appsync.py` and `appsync.example.json` to `/mnt/tank/scripts/appsync/` on the source. Rename the JSON to
-`appsync.json` and edit it (see below). Keep the folder on a data pool so it survives TrueNAS upgrades.
+Use the [quick install](#quick-install). To install by hand instead, copy the whole repository (all of it: the
+web UI needs `appsync_web.py` and `web/`) to `/mnt/tank/scripts/appsync/` on the source, for example with
+`git clone https://github.com/riccanet/tnappreplicator.git /mnt/tank/scripts/appsync`. Copy
+`appsync.example.json` to `appsync.json` and edit it (see below). Keep the folder on a data pool so it survives
+TrueNAS upgrades.
 
 ### 3. Dry run
 ```sh
@@ -152,11 +183,14 @@ tool, it uses only the Python standard library and runs on the source NAS.
   emails only when a run reports an error.
 
 ### Setting it up
+The [quick install](#quick-install) does all of this. By hand:
+
 1. Choose a password (run this on the source NAS):
    ```sh
    python3 /mnt/tank/scripts/appsync/appsync_web.py --set-password
    ```
-2. Optional: serve HTTPS with the NAS's own certificate by adding this to `appsync.json`:
+2. Optional: serve HTTPS with the NAS's own certificate by adding this to `appsync.json` (the installer does this
+   when the certificate exists; your browser will warn that it is self-signed):
    ```json
    "web": {"port": 8765, "tls_cert": "/etc/certificates/truenas_default.crt",
            "tls_key": "/etc/certificates/truenas_default.key"}
@@ -214,7 +248,7 @@ tool, it uses only the Python standard library and runs on the source NAS.
 
 ## Development
 
-`python3 -m unittest -v test_appsync test_web` runs the tests. `test_web` drives the web UI's HTTP API
+`python3 -m unittest -v test_appsync test_web` runs the tests, and `shellcheck install.sh` checks the installer. `test_web` drives the web UI's HTTP API
 (sign-in, cross-site protection, config validation, runs, schedule, logs). `test_appsync` runs the engine against two simulated TrueNAS systems (fake `zfs` and
 middleware). They cover path and dataset mapping, full then incremental sends, config updates, upgrades, version
 fallback, the overwrite and running-app guards, failover, quiesce, custom compose apps and value overrides.
