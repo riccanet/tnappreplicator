@@ -26,6 +26,10 @@ container can't safely drive the host's ZFS and middleware. Everything the insta
 
 - **Update:** run the same command again, or `sudo /mnt/<pool>/scripts/appsync/install.sh`. Either downloads the
   latest version; your settings, key, password, state and logs are kept. (From a clone: `git pull && sudo ./install.sh`.)
+- **Reboots and TrueNAS upgrades:** nothing to redo. The files are on your pool, and the startup entry and sync
+  schedule are part of TrueNAS's own configuration (and its config backups). If the pool is encrypted and unlocked
+  by hand after boot, the web UI keeps retrying every 10 seconds and starts once the pool is unlocked. Upgrade
+  both NASes to the same version, and open the Lanes tab once after a major upgrade to check everything still works.
 - **Uninstall:** `sudo /mnt/<pool>/scripts/appsync/install.sh --uninstall` stops the web UI and removes its startup
   entry and the sync schedule. Replicated data, snapshots and apps on both NASes stay, and so do the files.
 - **Unattended:** `install.sh --yes --pool tank --dest nas2.lan` (see `install.sh --help`). Set the password
@@ -202,7 +206,7 @@ The [quick install](#quick-install) does all of this. By hand:
 3. Start it at boot: System > Advanced > Init/Shutdown Scripts > Add, with Type **Command**, When
    **Post Init**, and this command:
    ```sh
-   systemd-run --unit=appsync-web -p Restart=always /usr/bin/python3 /mnt/tank/scripts/appsync/appsync_web.py -c /mnt/tank/scripts/appsync/appsync.json
+   systemd-run --unit=appsync-web -p Restart=always -p RestartSec=10 /usr/bin/python3 /mnt/tank/scripts/appsync/appsync_web.py -c /mnt/tank/scripts/appsync/appsync.json
    ```
    Run the same command once in the shell to start it now. Then open `http(s)://<nas-ip>:8765/`.
 

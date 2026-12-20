@@ -219,7 +219,9 @@ fi
 # ---------------------------------------------------------------- startup entry and service
 URL=""
 if [ "$START" = 1 ]; then
-  CMD="systemd-run --unit=$UNIT -p Restart=always /usr/bin/python3 $DIR/appsync_web.py -c $CFG"
+  # RestartSec=10 keeps it retrying until its pool is readable (e.g. an encrypted pool unlocked after boot):
+  # systemd only gives up after 5 starts within 10 seconds, which a 10-second wait never reaches.
+  CMD="systemd-run --unit=$UNIT -p Restart=always -p RestartSec=10 /usr/bin/python3 $DIR/appsync_web.py -c $CFG"
   payload="$(python3 -c 'import json,sys; print(json.dumps({"type": "COMMAND", "command": sys.argv[1], "when": "POSTINIT", "enabled": True, "timeout": 10, "comment": sys.argv[2]}))' "$CMD" "$TAG web UI")"
   mapfile -t ids < <(find_init_scripts)
   if [ "${#ids[@]}" -gt 0 ]; then
@@ -231,7 +233,7 @@ if [ "$START" = 1 ]; then
   say "Registered the web UI under System > Advanced > Init/Shutdown Scripts"
 
   stop_web
-  systemd-run --quiet --unit="$UNIT" -p Restart=always /usr/bin/python3 "$DIR/appsync_web.py" -c "$CFG"
+  systemd-run --quiet --unit="$UNIT" -p Restart=always -p RestartSec=10 /usr/bin/python3 "$DIR/appsync_web.py" -c "$CFG"
   read -r scheme port < <(python3 -c "import json,sys; w=json.load(open(sys.argv[1])).get('web') or {}; print('https' if w.get('tls_cert') else 'http', w.get('port', 8765))" "$CFG")
   python3 - "$port" <<'PY' || die "The web UI didn't come up on port $port. See: journalctl -u $UNIT -n 50"
 import socket, sys, time
