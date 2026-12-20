@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="transit">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App Sync</title>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="login-form" class="login-card">
+    <div class="mark" aria-hidden="true"><span></span><span></span></div>
+    <h1 class="wordmark">App<em>Sync</em></h1>
+    <p class="tagline">TrueNAS app replication</p>
+    <label>Password<input type="password" id="login-password" autocomplete="current-password" required autofocus></label>
+    <div id="login-error" class="error-text"></div>
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+</div>
+
+<div id="main" class="shell hidden">
+  <aside class="rail">
+    <div class="rail-brand">
+      <div class="mark" aria-hidden="true"><span></span><span></span></div>
+      <div class="wordmark">App<em>Sync</em></div>
+    </div>
+
+    <div class="route" aria-label="Replication route">
+      <div class="route-end"><span class="route-k">from</span><span id="route-src">this NAS</span></div>
+      <div class="route-wire" aria-hidden="true"></div>
+      <div class="route-end"><span class="route-k">to</span><span id="route-dst">…</span></div>
+    </div>
+
+    <nav class="tabs" aria-label="Sections">
+      <button data-tab="apps" class="active"><span class="tab-no">01</span>Lanes</button>
+      <button data-tab="activity"><span class="tab-no">02</span>Activity</button>
+      <button data-tab="settings"><span class="tab-no">03</span>Settings</button>
+      <button data-tab="schedule"><span class="tab-no">04</span>Schedule</button>
+    </nav>
+
+    <div class="rail-actions">
+      <span id="busy" class="busy hidden"><span class="spinner"></span>Run in progress</span>
+      <button id="btn-sync-all" class="primary">Sync all now</button>
+    </div>
+
+    <div class="rail-foot">
+      <div class="theme-pick" role="group" aria-label="Look">
+        <span class="route-k">look</span>
+        <button data-theme="transit" aria-pressed="true" title="Transit: subway map"><i class="sw sw-transit" aria-hidden="true"></i>Transit</button>
+        <button data-theme="signal" aria-pressed="false" title="Signal: dark control panel"><i class="sw sw-signal" aria-hidden="true"></i>Signal</button>
+        <button data-theme="ledger" aria-pressed="false" title="Ledger: paper and ink"><i class="sw sw-ledger" aria-hidden="true"></i>Ledger</button>
+        <button data-theme="blueprint" aria-pressed="false" title="Blueprint: technical drawing"><i class="sw sw-blueprint" aria-hidden="true"></i>Blueprint</button>
+        <button data-theme="swiss" aria-pressed="false" title="Swiss: poster typography"><i class="sw sw-swiss" aria-hidden="true"></i>Swiss</button>
+        <button data-theme="riso" aria-pressed="false" title="Riso: two-ink print"><i class="sw sw-riso" aria-hidden="true"></i>Riso</button>
+        <button data-theme="brutalist" aria-pressed="false" title="Brutalist: raw and loud"><i class="sw sw-brutalist" aria-hidden="true"></i>Brutalist</button>
+      </div>
+      <button id="btn-logout" class="ghost small">Sign out</button>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <section id="tab-apps" class="tab">
+      <header class="stage-head">
+        <div>
+          <h1>Replication lanes</h1>
+          <p class="lede">Each app, its data and settings, flowing from this NAS to the standby.</p>
+        </div>
+        <div class="summary" id="summary"></div>
+      </header>
+      <div id="apps-banner"></div>
+      <div class="toolbar">
+        <label class="checkbox"><input type="checkbox" id="check-all"> Select all</label>
+        <button id="btn-sync-selected" disabled>Sync selected</button>
+        <div class="spacer"></div>
+        <span class="stamp-time" id="apps-updated"></span>
+        <button id="btn-refresh" class="ghost">Refresh</button>
+      </div>
+      <div id="lanes" class="lanes"><p class="empty">Reading both systems…</p></div>
+    </section>
+
+    <section id="tab-activity" class="tab hidden">
+      <header class="stage-head"><div><h1>Activity</h1><p class="lede">Every run, from this page or from the schedule.</p></div></header>
+      <div class="activity">
+        <div class="runs panel">
+          <div class="panel-head"><h2>Runs</h2><button id="btn-runs-refresh" class="ghost small">Refresh</button></div>
+          <ul id="runs-list" class="runs-list"></ul>
+        </div>
+        <div class="log panel">
+          <div class="panel-head"><h2 id="log-title">Select a run</h2><span id="log-status"></span></div>
+          <pre id="log-text" class="log-text"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab hidden">
+      <header class="stage-head"><div><h1>Settings</h1><p class="lede">Saved to appsync.json on this NAS.</p></div></header>
+      <form id="settings-form" class="settings">
+        <fieldset class="panel">
+          <legend>Destination NAS</legend>
+          <p class="hint">The TrueNAS that receives the standby copies. This NAS reaches it over SSH with a key.</p>
+          <div class="grid">
+            <label>Host or IP<input name="host" required placeholder="nas2.lan"></label>
+            <label>SSH user<input name="user" placeholder="truenas_admin"></label>
+            <label>SSH port<input name="port" type="number" min="1" max="65535"></label>
+            <label class="wide">SSH private key on this NAS<input name="ssh_key" placeholder="/mnt/tank/scripts/appsync/id_ed25519"></label>
+            <label class="checkbox wide"><input type="checkbox" name="sudo"> Use sudo (needed unless the user is root)</label>
+          </div>
+          <div class="row"><button type="button" id="btn-test">Test connection</button><span id="test-result" class="small"></span></div>
+        </fieldset>
+
+        <fieldset class="panel">
+          <legend>Which apps</legend>
+          <div class="grid">
+            <label class="wide">Include (names or patterns, comma separated)<input name="apps" placeholder="*"></label>
+            <label class="wide">Exclude<input name="exclude" placeholder="dockge, test-*"></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="panel">
+          <legend>Dataset mapping</legend>
+          <p class="hint">Where data lands on the destination. The longest matching prefix wins; unmapped datasets keep their name, so the destination needs a pool of the same name.</p>
+          <div id="map-rows" class="kv-rows"></div>
+          <button type="button" class="ghost small" id="btn-add-map">+ Add mapping</button>
+        </fieldset>
+
+        <fieldset class="panel">
+          <legend>Consistency and snapshots</legend>
+          <div class="grid">
+            <label>Default snapshot mode
+              <select name="quiesce"><option value="none">Live (crash-consistent)</option><option value="stop">Stop app while snapshotting</option></select>
+            </label>
+            <label>Snapshots kept on source<input name="keep_snapshots" type="number" min="1" max="100"></label>
+          </div>
+          <h3>Per-app snapshot mode</h3>
+          <div id="quiesce-rows" class="kv-rows"></div>
+          <button type="button" class="ghost small" id="btn-add-quiesce">+ Add app</button>
+          <div class="toggles">
+            <label class="checkbox"><input type="checkbox" name="raw_send"> Raw sends (keep encrypted datasets encrypted)</label>
+            <label class="checkbox"><input type="checkbox" name="version_fallback"> Install latest version if the exact one isn't in the destination catalog</label>
+            <label class="checkbox"><input type="checkbox" name="allow_overwrite"> Allow overwriting destination datasets that share no snapshot with the source</label>
+          </div>
+        </fieldset>
+
+        <fieldset class="panel">
+          <legend>Monitoring</legend>
+          <label>Health-check URL (pinged on start, success and failure)<input name="healthcheck_url" placeholder="https://hc-ping.com/…"></label>
+        </fieldset>
+
+        <fieldset class="panel">
+          <legend>Value overrides <span class="hint">advanced</span></legend>
+          <p class="hint">Per-app settings to change on the destination, as JSON: <code>{"plex": {"network.host_ips": []}}</code></p>
+          <textarea name="value_overrides" rows="8" spellcheck="false"></textarea>
+        </fieldset>
+
+        <div class="savebar"><span id="settings-msg" class="small"></span><button class="primary" type="submit">Save settings</button></div>
+      </form>
+    </section>
+
+    <section id="tab-schedule" class="tab hidden">
+      <header class="stage-head"><div><h1>Schedule</h1><p class="lede">A TrueNAS Cron Job on this NAS (System › Advanced › Cron Jobs). It emails you only when a run reports an error.</p></div></header>
+      <form id="schedule-form" class="panel settings narrow">
+        <label class="checkbox"><input type="checkbox" name="enabled"> Enabled</label>
+        <label>How often
+          <select name="preset">
+            <option value="*/15 * * * *">Every 15 minutes</option>
+            <option value="*/30 * * * *">Every 30 minutes</option>
+            <option value="0 * * * *">Every hour</option>
+            <option value="0 */6 * * *">Every 6 hours</option>
+            <option value="0 2 * * *">Daily at 02:00</option>
+            <option value="custom">Custom…</option>
+          </select>
+        </label>
+        <div id="cron-custom" class="cron hidden">
+          <label>Minute<input name="minute"></label><label>Hour<input name="hour"></label>
+          <label>Day<input name="dom"></label><label>Month<input name="month"></label><label>Weekday<input name="dow"></label>
+        </div>
+        <p class="small hint">Command: <code id="cron-command"></code></p>
+        <div class="savebar"><span id="schedule-msg" class="small"></span><button class="primary" type="submit">Save schedule</button></div>
+      </form>
+    </section>
+  </main>
+</div>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <div class="panel-head"><h2 id="modal-title"></h2><button class="ghost small" id="modal-close" aria-label="Close">✕</button></div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>

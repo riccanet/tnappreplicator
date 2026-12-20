@@ -1,0 +1,220 @@
+# truenas-appsync
+
+Replicates TrueNAS SCALE apps (24.10 "Electric Eel" and later, the Docker-based app system), with their
+**settings and data**, from one TrueNAS to another, and keeps the copy current on a schedule. The copy on the
+second NAS is a **warm standby**: installed, configured, holding current data, and kept stopped until you fail over.
+
+## Why a tool is needed
+
+TrueNAS has no built-in way to move or replicate apps *between systems*:
+
+- 25.10 can move apps to another pool on the **same** system (Apps > Configuration > Choose Pool). It only moves
+  the hidden `ix-apps` dataset, not host-path data.
+- Replicating the hidden `ix-apps` dataset with a normal replication task is unreliable: the GUI doesn't offer it,
+  mountpoints come out wrong, and the receiving system's middleware database doesn't know about the apps.
+- Data is only half of it. The app also has to exist in the destination's middleware with the same catalog app,
+  version and values, and with host paths pointing at the destination's pools.
+
+## What it does on each run (`sync`)
+
+For every selected app:
+
+1. **Reads the app** from the source middleware (`app.query` with its config): catalog app, train, version and
+   user values. For custom apps it reads the compose file.
+2. **Finds its data**:
+   - every **host path** (`/mnt/...`) in the values or compose volumes, resolved to the ZFS dataset holding it;
+   - its **ix-volumes** (`<pool>/ix-apps/app_mounts/<app>`).
+3. **Snapshots** all of those datasets at once (`zfs snapshot -r`, atomic within a pool). With
+   `quiesce: stop`, the app is stopped for the snapshot and started again straight after.
+4. **Replicates** each dataset with `zfs send -R | ssh | zfs recv`. It sends incrementally from the newest snapshot
+   both sides share (matched by guid) and resumes interrupted transfers (`recv -s`). Dataset names are rewritten
+   using `dataset_map`, and ix-volumes go into the destination's own `ix-apps`.
+5. **Recreates the app** on the destination through its middleware (`app.create`) with the same catalog app,
+   train and version. Host paths are rewritten to the destination datasets and `value_overrides` are applied.
+   TrueNAS reuses the ix-volume datasets that were already received, so the app starts with your data. It is then
+   **stopped**.
+6. On later runs, a changed source config triggers `app.update`, and a newer source version triggers
+   `app.upgrade` on the destination. TrueNAS can only upgrade a running app, so the standby is started for the
+   upgrade and then stopped again.
+7. **Prunes** old `appsync-*` snapshots on the source. The next `-R` receive prunes the destination to match.
+
+### Safety rules
+
+- Never overwrites a destination dataset that has no snapshot in common with the source, unless
+  `allow_overwrite: true` is set. This protects pre-existing data on NAS2.
+- Refuses to sync an app that is **running** on the destination. Someone may be using it, and a receive would
+  roll back their changes.
+- After `failover`, the destination datasets get the ZFS property `org.appsync:failedover` and the app is marked
+  in the state file. Later syncs skip that app and won't overwrite what is now the live copy.
+- Takes a lock so cron runs never overlap. One app failing doesn't stop the others, and the run exits non-zero
+  so the TrueNAS cron job emails you.
+
+## The plan, step by step
+
+### 0. Prerequisites
+- Both systems are on TrueNAS SCALE 24.10 or later, ideally the **same** version so the same app versions are in
+  both catalogs. Apps are configured on both (an apps pool is selected).
+- On the destination, refresh the catalog (Apps > Discover > Refresh Catalog).
+- App data lives in **datasets**, not loose folders on a pool root, e.g. `tank/apps/plex/config`. If a host path
+  sits directly on a pool root, `plan` reports it as a problem; move it into its own dataset first.
+- Enough free space on the destination pool.
+
+### 1. SSH from source to destination
+On the **source** shell:
+```sh
+mkdir -p /mnt/tank/scripts/appsync
+ssh-keygen -t ed25519 -N '' -f /mnt/tank/scripts/appsync/id_ed25519
+cat /mnt/tank/scripts/appsync/id_ed25519.pub
+```
+On the **destination**, go to Credentials > Users > `truenas_admin` (or a dedicated user) > Edit:
+- paste the public key into **Authorized Keys**;
+- tick **Allow all sudo commands with no password**. `zfs recv` and `midclt` need root.
+
+Then enable the SSH service on the destination (System > Services). Test it from the source:
+```sh
+ssh -i /mnt/tank/scripts/appsync/id_ed25519 truenas_admin@nas2 sudo -n midclt call system.version
+```
+
+### 2. Install the tool
+Copy `appsync.py` and `appsync.example.json` to `/mnt/tank/scripts/appsync/` on the source. Rename the JSON to
+`appsync.json` and edit it (see below). Keep the folder on a data pool so it survives TrueNAS upgrades.
+
+### 3. Dry run
+```sh
+python3 /mnt/tank/scripts/appsync/appsync.py plan
+```
+For each app this lists the datasets it will send, where they land, how paths are rewritten, and notes for things
+that are machine-specific: certificate ids, bound IPs and GPUs. Fix those with `value_overrides`.
+
+### 4. Initial seed
+```sh
+python3 /mnt/tank/scripts/appsync/appsync.py sync          # all apps in config
+python3 /mnt/tank/scripts/appsync/appsync.py sync plex     # or just one
+```
+The first run sends full copies, so it can take hours for big media datasets. Run it in `tmux` or a cron job
+rather than a browser shell. If it's interrupted, the next run resumes the transfer.
+
+### 5. Keep it replicated
+Add a TrueNAS Cron Job (System > Advanced > Cron Jobs):
+- Command: `python3 /mnt/tank/scripts/appsync/appsync.py -c /mnt/tank/scripts/appsync/appsync.json --quiet sync`
+- Run As User: `root`
+- Schedule: every 15 minutes, or hourly. Runs never overlap.
+- Leave "Hide Standard Error" unticked so failures are emailed. With `--quiet` (as the web UI sets it), only
+  warnings and errors are printed, so you get an email only when something needs attention.
+- Or let the web UI's **Schedule** tab create this job for you.
+
+Optional: set `healthcheck_url` (e.g. a healthchecks.io check). Each run pings `/start`, then the URL on
+success or `/fail` on failure.
+
+### 6. Check status
+```sh
+python3 appsync.py status
+```
+
+### 7. Failover
+- **Planned** (both NASes up), run on the source:
+  ```sh
+  python3 appsync.py failover plex
+  ```
+  This stops plex on the source, does a final incremental sync, marks the replica, and starts it on the destination.
+  Or use **Fail over** in the web UI.
+- **Disaster** (source is dead): in the destination UI, go to Apps > plex > Start. Its data is as of the last sync.
+  If the source comes back, its cron job will refuse to sync plex because it's running on the destination.
+
+### Failing back
+1. Stop the app on NAS2.
+2. Swap roles: install appsync on NAS2 pointing at NAS1.
+3. Run `sync <app>` on NAS2. If NAS1's copy has moved on since then, it has no common snapshot, so set
+   `allow_overwrite: true` for this one run.
+4. Run `failover <app>` from NAS2. The app now runs on NAS1 again.
+5. Restore the original direction. On NAS2, clear the marker on the app's datasets
+   and delete the app's entry in NAS1's `appsync-state.json`. `python3 appsync.py release <app>` on NAS1, or
+   **Resume sync** in the web UI, does both. NAS1's cron job then resumes syncing to NAS2.
+
+## Web UI
+
+`appsync_web.py` is a small built-in web server for managing everything from a browser. Like the rest of the
+tool, it uses only the Python standard library and runs on the source NAS.
+
+- **Seven looks**, picked in the side rail and remembered per browser. The default is **Transit** (a subway
+  map: each app is a coloured line between two stations). The others are **Signal** (dark control panel),
+  **Ledger** (paper and ink, with statuses as rubber stamps), **Blueprint** (technical drawing), **Swiss**
+  (poster typography), **Riso** (two-ink print) and **Brutalist** (raw and loud). Previews are in `docs/`.
+- **Lanes**: every app on this NAS drawn as *source → pipe → standby*. The pipe shows the link's health: it
+  flows when fresh, is dashed when stale, broken on error and reversed after a failover. Each lane shows its state here and on the destination, the standby copy's version,
+  the last sync and any error. You can sync everything, a selection or one app. **Details** shows exactly which
+  datasets are copied, how paths are rewritten, and the settings to check on the destination. **Fail over** and
+  **Resume sync** ask you to type the app name to confirm.
+- **Activity**: every run, whether started from the browser or by the cron job, with its live log.
+- **Settings**: destination and SSH, which apps, dataset mapping, snapshot mode (per app), snapshot retention,
+  monitoring and value overrides, plus a **Test connection** button.
+- **Schedule**: creates or updates the TrueNAS Cron Job for you. The job runs with `--quiet`, so TrueNAS
+  emails only when a run reports an error.
+
+### Setting it up
+1. Choose a password (run this on the source NAS):
+   ```sh
+   python3 /mnt/tank/scripts/appsync/appsync_web.py --set-password
+   ```
+2. Optional: serve HTTPS with the NAS's own certificate by adding this to `appsync.json`:
+   ```json
+   "web": {"port": 8765, "tls_cert": "/etc/certificates/truenas_default.crt",
+           "tls_key": "/etc/certificates/truenas_default.key"}
+   ```
+   (`--set-password` keeps anything else in the `web` section.)
+3. Start it at boot: System > Advanced > Init/Shutdown Scripts > Add, with Type **Command**, When
+   **Post Init**, and this command:
+   ```sh
+   systemd-run --unit=appsync-web -p Restart=always /usr/bin/python3 /mnt/tank/scripts/appsync/appsync_web.py -c /mnt/tank/scripts/appsync/appsync.json
+   ```
+   Run the same command once in the shell to start it now. Then open `http(s)://<nas-ip>:8765/`.
+
+### Security
+- It runs as root because it drives `zfs` and the middleware. **Keep it on your LAN or VPN only.** Never
+  port-forward it to the internet.
+- Sign-in is a single password, stored as a PBKDF2 hash. Sessions use an HttpOnly, SameSite=Strict cookie that
+  expires after 12 hours. Repeated wrong passwords are throttled.
+- Cross-site requests are refused, and the page sends a strict Content-Security-Policy and doesn't allow
+  framing. All page content is inserted as text, not HTML.
+- Passwords and tokens in app settings are masked in the Details view. The config file is written with mode 600.
+- The UI can't change its own password or listener settings. That stays a shell-only action.
+
+## Config reference (`appsync.json`)
+
+| key | default | meaning |
+|---|---|---|
+| `destination.host/user/port/ssh_key` | – | SSH target. A user other than root needs passwordless sudo (`sudo` defaults to true for them). |
+| `apps` / `exclude` | `["*"]` / `[]` | App name globs. |
+| `dataset_map` | `{}` | Source→destination dataset prefixes, longest match wins. `{"tank": "backup/tank"}` sends `tank/apps/x` to `backup/tank/apps/x` and rewrites `/mnt/tank/apps/x` to `/mnt/backup/tank/apps/x`. With no mapping, names are kept, so the destination needs a pool with the same name. |
+| `quiesce` / `quiesce_per_app` | `none` | `stop` = stop the app while snapshotting. Use it for databases that aren't crash-safe; it costs a few seconds of downtime per run. |
+| `keep_snapshots` | 3 | `appsync-*` snapshots kept on the source. |
+| `raw_send` | false | Raw (`-w`) sends keep encrypted datasets encrypted on the destination, and the key must be loaded there to use them. |
+| `allow_overwrite` | false | Allow a full receive over an existing destination dataset with no common snapshot. |
+| `version_fallback` | true | Install `latest` if the exact version isn't in the destination catalog. |
+| `value_overrides` | `{}` | `{"app": {"dotted.path": value}}` applied to the destination values, e.g. certificate ids, host IPs, GPU selection. List items by index: `storage.additional_storage.0.host_path_config.path`. |
+| `healthcheck_url` | null | Ping URL for monitoring. |
+| `log_dir` / `keep_logs` | `<config dir>/logs` / 100 | Run history shown in the web UI. |
+| `web` | port 8765 | Web UI listener (`listen`, `port`, `tls_cert`, `tls_key`, `session_hours`) and `password_hash` (set with `--set-password`). |
+
+## Limits and notes
+
+- **App values travel as `midclt` arguments over SSH**, so secrets in them (passwords, tokens) are briefly visible
+  in the destination's process list. Both ends are your own NASes. Use a dedicated SSH key.
+- **Crash consistency.** Without `quiesce: stop`, snapshots are point-in-time but taken while the app is running,
+  like pulling the plug. Most apps (Postgres, SQLite with WAL) recover fine. Use `stop` for anything that doesn't.
+- **What's outside the app config isn't copied:** certificates, TrueNAS users and groups referenced by UID (create
+  the same UIDs on both systems), SMB/NFS shares, and Docker registry credentials. If your apps use
+  non-default registries, set the registry credentials on the destination.
+- **Shared datasets.** A host path inside a big shared dataset (e.g. `/mnt/tank/media/movies`) replicates the
+  whole dataset (`tank/media`), and every app using it shares that replica. Data in a dataset's **child
+  datasets** comes along too (recursive send).
+- **Deleting an app on the source** does not delete it on the destination.
+- Only apps from the new Docker system (24.10+) are supported. Kubernetes-era apps (23.10/24.04) must be migrated
+  first.
+
+## Development
+
+`python3 -m unittest -v test_appsync test_web` runs the tests. `test_web` drives the web UI's HTTP API
+(sign-in, cross-site protection, config validation, runs, schedule, logs). `test_appsync` runs the engine against two simulated TrueNAS systems (fake `zfs` and
+middleware). They cover path and dataset mapping, full then incremental sends, config updates, upgrades, version
+fallback, the overwrite and running-app guards, failover, quiesce, custom compose apps and value overrides.

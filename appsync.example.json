@@ -1,0 +1,43 @@
+{
+  "destination": {
+    "host": "nas2.example.lan",
+    "user": "truenas_admin",
+    "port": 22,
+    "ssh_key": "/mnt/tank/scripts/appsync/id_ed25519",
+    "sudo": true
+  },
+  "apps": [
+    "*"
+  ],
+  "exclude": [
+    "dockge"
+  ],
+  "dataset_map": {
+    "tank": "backup/tank"
+  },
+  "quiesce": "none",
+  "quiesce_per_app": {
+    "nextcloud": "stop",
+    "immich": "stop"
+  },
+  "keep_snapshots": 3,
+  "raw_send": false,
+  "allow_overwrite": false,
+  "version_fallback": true,
+  "value_overrides": {
+    "plex": {
+      "network.host_ips": [],
+      "resources.gpus": {
+        "use_all_gpus": false,
+        "nvidia_gpu_selection": {}
+      }
+    }
+  },
+  "healthcheck_url": null,
+  "web": {
+    "listen": "0.0.0.0",
+    "port": 8765,
+    "tls_cert": "/etc/certificates/truenas_default.crt",
+    "tls_key": "/etc/certificates/truenas_default.key"
+  }
+}

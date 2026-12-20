@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# real config holds the web password hash and SSH details
+appsync.json
+*.state.json
+logs/
