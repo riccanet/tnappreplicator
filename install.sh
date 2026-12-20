@@ -257,7 +257,8 @@ if [ "$NEWKEY" = 1 ]; then
   cat <<EOF
 
     One step left, on the DESTINATION NAS's web UI:
-      1. Credentials > Users > ${host%@*} > Edit: paste this into Authorized Keys:
+      1. Credentials > Users > ${host%@*} > Edit. On 25.10 and later, tick "SSH Access", then paste this
+         into "Public SSH Key" (on 24.10 and 25.04 the field is "Authorized Keys"):
 
          $(cat "$DIR/id_ed25519.pub")
 

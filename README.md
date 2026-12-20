@@ -101,8 +101,12 @@ ssh-keygen -t ed25519 -N '' -f /mnt/tank/scripts/appsync/id_ed25519
 cat /mnt/tank/scripts/appsync/id_ed25519.pub
 ```
 On the **destination**, go to Credentials > Users > `truenas_admin` (or a dedicated user) > Edit:
-- paste the public key into **Authorized Keys**;
-- tick **Allow all sudo commands with no password**. `zfs recv` and `midclt` need root.
+- on 25.10 and later, tick **SSH Access**, then paste the public key into **Public SSH Key** (on 24.10 and 25.04
+  the field is **Authorized Keys**);
+- allow all sudo commands with no password (**Allow all sudo commands with no password** on 24.10 and 25.04).
+  `zfs recv` and `midclt` need root. If you can't find the option, set it from the destination's shell:
+  `sudo midclt call user.update <id> '{"sudo_commands_nopasswd": ["ALL"]}'`, with the user's id from
+  `sudo midclt call user.query '[["username","=","truenas_admin"]]' '{"get":true,"select":["id"]}'`.
 
 Then enable the SSH service on the destination (System > Services). Test it from the source, or with
 **Test connection** in the web UI's Settings tab:
