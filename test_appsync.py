@@ -231,6 +231,31 @@ class AppSyncTest(unittest.TestCase):
         self.assertIn('allow_overwrite', failures[0][1])
         self.assertEqual(self.make(allow_overwrite=True).run_sync(), [])
 
+    def test_skip_data_settings_only(self):
+        # tank/media is kept in sync by Syncthing: settings point at it, data is not sent
+        eng = self.make(skip_data=['tank/media'])
+        p = eng.plan_app(eng.select_apps()[0])
+        self.assertEqual(p['external'], [('tank/media', 'backup/tank/media')])
+        self.assertNotIn('tank/media', [s for s, _ in p['datasets']])
+        self.assertEqual(p['values']['storage']['media']['host_path_config']['acl']['path'], '/mnt/backup/tank/media')
+
+        failures = eng.run_sync()                      # not on the destination yet
+        self.assertIn('does not exist on the destination', failures[0][1])
+        self.assertNotIn('plex', self.dst.apps)
+
+        self.dst.add_ds('backup/tank/media')           # unrelated copy, no common snapshot
+        eng = self.make(skip_data=['tank/m*'])         # patterns work too
+        self.assertEqual(eng.run_sync(), [])
+        self.assertNotIn('tank/media', [s for s, _, _, _ in eng.sent])
+        self.assertEqual(self.dst.apps['plex']['config']['storage']['media']['host_path_config']['acl']['path'],
+                         '/mnt/backup/tank/media')
+
+    def test_skip_data_covers_child_datasets(self):
+        eng = self.make(skip_data=['tank/apps'])
+        p = eng.plan_app(eng.select_apps()[0])
+        self.assertEqual(p['problems'], [])            # plex/config is under tank/apps: not copied either
+        self.assertIn(('tank/apps/plex/config', 'backup/tank/apps/plex/config'), p['external'])
+
     def test_failover(self):
         self.eng.run_sync()
         self.make().failover('plex')

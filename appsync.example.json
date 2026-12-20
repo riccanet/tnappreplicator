@@ -15,6 +15,7 @@
   "dataset_map": {
     "tank": "backup/tank"
   },
+  "skip_data": [],
   "quiesce": "none",
   "quiesce_per_app": {
     "nextcloud": "stop",

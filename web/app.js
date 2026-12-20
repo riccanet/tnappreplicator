@@ -255,6 +255,7 @@ async function showPlan(name) {
       h('p', { class: 'muted' }, p.custom_app ? 'Custom (compose) app' : `${p.catalog_app} from the ${p.train} train, version ${p.version}`),
       p.problems.length ? h('div', { class: 'banner bad' }, h('strong', {}, 'Must fix before it can sync'), list(p.problems, (x) => x)) : null,
       h('h3', {}, 'Datasets replicated'), list(p.datasets, map),
+      (p.external || []).length ? [h('h3', {}, 'Settings only (data kept in sync another way)'), list(p.external, map)] : null,
       h('h3', {}, 'Paths rewritten on the destination'), list(Object.entries(p.path_map), map),
       h('h3', {}, 'Things to check on the destination'),
       list(p.warnings, (x) => x),
@@ -427,6 +428,7 @@ async function loadSettings() {
     form.sudo.checked = d.sudo ?? (d.user && d.user !== 'root');
     form.apps.value = (c.apps || ['*']).join(', ');
     form.exclude.value = (c.exclude || []).join(', ');
+    form.skip_data.value = (c.skip_data || []).join(', ');
     form.quiesce.value = c.quiesce || 'none';
     form.keep_snapshots.value = c.keep_snapshots ?? 3;
     form.raw_send.checked = !!c.raw_send;
@@ -459,6 +461,7 @@ form.addEventListener('submit', async (e) => {
     apps: splitList(form.apps.value).length ? splitList(form.apps.value) : ['*'],
     exclude: splitList(form.exclude.value),
     dataset_map: readKv($('#map-rows')),
+    skip_data: splitList(form.skip_data.value),
     quiesce: form.quiesce.value,
     quiesce_per_app: readKv($('#quiesce-rows')),
     keep_snapshots: Number(form.keep_snapshots.value) || 3,

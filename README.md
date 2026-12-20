@@ -75,7 +75,9 @@ For every selected app:
 ### Safety rules
 
 - Never overwrites a destination dataset that has no snapshot in common with the source, unless
-  `allow_overwrite: true` is set. This protects pre-existing data on NAS2.
+  `allow_overwrite: true` is set. This protects pre-existing data on NAS2. If that data is kept in sync
+  some other way (Syncthing, a TrueNAS replication task), list the dataset in `skip_data` instead: the app's
+  settings are copied and point at it, and appsync leaves its data alone.
 - Refuses to sync an app that is **running** on the destination. Someone may be using it, and a receive would
   roll back their changes.
 - After `failover`, the destination datasets get the ZFS property `org.appsync:failedover` and the app is marked
@@ -233,6 +235,7 @@ The [quick install](#quick-install) does all of this. By hand:
 | `quiesce` / `quiesce_per_app` | `none` | `stop` = stop the app while snapshotting. Use it for databases that aren't crash-safe; it costs a few seconds of downtime per run. |
 | `keep_snapshots` | 3 | `appsync-*` snapshots kept on the source. |
 | `raw_send` | false | Raw (`-w`) sends keep encrypted datasets encrypted on the destination, and the key must be loaded there to use them. |
+| `skip_data` | `[]` | Datasets (names or patterns, datasets below them included) whose data appsync does not copy, because something else keeps them in sync, such as Syncthing. The app's settings are still copied and point at the same place (after `dataset_map`); the dataset must already exist on the destination. |
 | `allow_overwrite` | false | Allow a full receive over an existing destination dataset with no common snapshot. |
 | `version_fallback` | true | Install `latest` if the exact version isn't in the destination catalog. |
 | `value_overrides` | `{}` | `{"app": {"dotted.path": value}}` applied to the destination values, e.g. certificate ids, host IPs, GPU selection. List items by index: `storage.additional_storage.0.host_path_config.path`. |

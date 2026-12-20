@@ -32,6 +32,7 @@ DEFAULTS = {
     'apps': ['*'],
     'exclude': [],
     'dataset_map': {},
+    'skip_data': [],              # datasets kept in sync another way (e.g. Syncthing): settings only, no data
     'quiesce': 'none',            # none | stop   (stop = stop the app on source while snapshotting)
     'keep_snapshots': 3,
     'raw_send': False,            # true to keep encrypted datasets encrypted (raw sends)
@@ -282,6 +283,13 @@ def map_dataset(src_ds, dataset_map):
     return dataset_map[best] + src_ds[len(best):]
 
 
+def matches_dataset(ds, patterns):
+    """True if ds, or a dataset above it, matches one of the patterns (fnmatch)."""
+    parts = ds.split('/')
+    names = ['/'.join(parts[:i]) for i in range(1, len(parts) + 1)]
+    return any(fnmatch.fnmatch(n, p.rstrip('/')) for p in patterns for n in names)
+
+
 def collapse_nested(datasets):
     """Drop datasets that are children of another dataset in the list (they ride the recursive send)."""
     out = []
@@ -459,6 +467,7 @@ class AppSync:
         values = strip_context(app.get('config') or self.src.call('app.config', name))
         datasets = self.src_datasets()
         items = []          # (src_ds, dst_ds)
+        external = []       # (src_ds, dst_ds) whose data is kept in sync some other way
         path_map = {}
         problems = []
 
@@ -472,7 +481,11 @@ class AppSync:
                                 f'put it in its own dataset to replicate it')
                 continue
             dst_ds = map_dataset(ds, self.cfg['dataset_map'])
-            items.append((ds, dst_ds))
+            if matches_dataset(ds, self.cfg['skip_data']):
+                if (ds, dst_ds) not in external:
+                    external.append((ds, dst_ds))
+            else:
+                items.append((ds, dst_ds))
             path_map[datasets[ds]] = '/mnt/' + dst_ds
 
         # ix-volumes (app_mounts/<app>) live in the hidden ix-apps dataset.
@@ -492,7 +505,7 @@ class AppSync:
             'name': name, 'custom_app': custom, 'version': app.get('version'),
             'catalog_app': (app.get('metadata') or {}).get('name'),
             'train': (app.get('metadata') or {}).get('train', 'stable'),
-            'state': app.get('state'), 'datasets': items, 'path_map': path_map,
+            'state': app.get('state'), 'datasets': items, 'external': external, 'path_map': path_map,
             'values': new_values, 'problems': problems, 'warnings': find_warnings(new_values),
         }
 
@@ -642,6 +655,12 @@ class AppSync:
             raise AppSyncError(f'{name} is {dst_app["state"]} on the destination. The standby copy must be '
                                f'stopped; stop it there (or run failover) before syncing.')
 
+        for s, d in plan['external']:
+            if not zfs_exists(self.dst, d):
+                raise AppSyncError(f'{d} does not exist on the destination. Its data is not copied '
+                                   f'(skip_data), so it must already be there, kept in sync another way.')
+            log('  %s: data not copied (kept in sync another way); settings point at %s', s, d)
+
         snapname = SNAP_PREFIX + dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         src_dsets = [s for s, _ in plan['datasets']]
         quiesce = (self.cfg.get('quiesce_per_app') or {}).get(name, self.cfg['quiesce'])
@@ -725,6 +744,8 @@ class AppSync:
             print(f"\n{p['name']}: {kind}, source state {p['state']}")
             for s, d in p['datasets']:
                 print(f'    data  {s}  ->  {d}')
+            for s, d in p['external']:
+                print(f'    skip  {s}  ->  {d}  (data not copied)')
             for s, d in p['path_map'].items():
                 print(f'    path  {s}  ->  {d}')
             for x in p['problems']:

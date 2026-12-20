@@ -144,7 +144,7 @@ class WebApp:
             dest['port'] = int(dest.get('port') or 22)
         except (TypeError, ValueError):
             raise A.AppSyncError('destination port must be a number')
-        for k in ('apps', 'exclude'):
+        for k in ('apps', 'exclude', 'skip_data'):
             v = new.get(k, [])
             if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
                 raise A.AppSyncError(f'{k} must be a list of names or patterns')
