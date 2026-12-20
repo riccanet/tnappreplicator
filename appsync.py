@@ -110,7 +110,7 @@ class Host:
         if s.get('sudo', s.get('user', 'root') != 'root'):
             remote = 'sudo -n ' + remote
         cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new',
-               '-o', 'ServerAliveInterval=30', '-p', str(s.get('port', 22))]
+               '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=30', '-p', str(s.get('port', 22))]
         if s.get('ssh_key'):
             cmd += ['-i', s['ssh_key']]
         if s.get('cipher'):

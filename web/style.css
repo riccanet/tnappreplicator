@@ -548,7 +548,13 @@ button { white-space: nowrap; }
 :root[data-theme="transit"] .rail .tabs button { font-weight: 700; font-size: 16px; }
 :root[data-theme="transit"] .rail .tabs button.active { color: #1b1b1b; }
 :root[data-theme="transit"] .rail .tabs button.active .tab-no { color: #1b1b1b; }
-:root[data-theme="transit"] .route-wire { width: 6px; border-radius: 3px; margin-left: 1px; }
+/* the rail's from/to is a two-stop line: a ring on each host name, joined by a track, no arrowhead */
+:root[data-theme="transit"] .route { position: relative; gap: 10px; }
+:root[data-theme="transit"] .route::before { content: ''; position: absolute; left: 5px; top: 22px; bottom: 9px; width: 4px; background: var(--accent); }
+:root[data-theme="transit"] .route-end { position: relative; padding-left: 26px; }
+:root[data-theme="transit"] .route-end::before { content: ''; position: absolute; left: 0; bottom: 1px; width: 14px; height: 14px;
+  box-sizing: border-box; border: 4px solid var(--accent); border-radius: 50%; background: var(--rail-bg); z-index: 1; }
+:root[data-theme="transit"] .route-wire { display: none; }
 /* every lane is its own line */
 :root[data-theme="transit"] .lane { --line-c: #e4002b; box-shadow: var(--panel-shadow); }
 :root[data-theme="transit"] .lane:nth-child(6n+2) { --line-c: #0072ce; }

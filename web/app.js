@@ -63,6 +63,10 @@ function showLogin() {
 async function showMain() {
   $('#login').classList.add('hidden');
   $('#main').classList.remove('hidden');
+  // The config is a local file and answers at once; the overview waits on SSH to the destination.
+  api('/api/config').then((c) => {
+    if ($('#route-dst').textContent === '…') $('#route-dst').textContent = c.destination?.host || '—';
+  }).catch(() => {});
   await loadOverview();
   pollRuns();
 }
